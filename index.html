@@ -1,0 +1,827 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ボリュームスタディ — 容積率チェック & 3D可視化</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+:root{
+  --paper:#EDEFE9; --panel:#FFFFFF; --ink:#1E2A32; --ink2:#5A6770;
+  --hair:#D7DBD2; --zone:#6FAF5C; --zone-soft:#6FAF5C22;
+  --ok:#2E7D4F; --ng:#C0392B; --warn:#B07A1F;
+  --mono:'IBM Plex Mono',ui-monospace,monospace;
+  --disp:'Zen Kaku Gothic New','Hiragino Kaku Gothic ProN',sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:var(--paper);color:var(--ink);font-family:var(--disp);font-size:13px;line-height:1.55}
+button,input,select{font-family:inherit;font-size:13px;color:var(--ink)}
+header{display:flex;align-items:center;gap:14px;padding:10px 18px;border-bottom:1px solid var(--hair);background:var(--panel)}
+header h1{font-size:15px;font-weight:700;letter-spacing:.04em}
+header .sub{color:var(--ink2);font-size:11px}
+#zoneChip{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;padding:4px 12px;border:1px solid var(--hair);border-radius:999px;background:var(--zone-soft)}
+#zoneChip i{width:10px;height:10px;border-radius:2px;background:var(--zone);display:inline-block}
+.layout{display:grid;grid-template-columns:300px 1fr;height:calc(100vh - 49px)}
+aside{border-right:1px solid var(--hair);background:var(--panel);overflow-y:auto;padding:14px 16px 40px}
+aside h2{font-size:11px;letter-spacing:.14em;color:var(--ink2);margin:18px 0 8px;border-bottom:1px solid var(--hair);padding-bottom:5px}
+aside h2:first-child{margin-top:0}
+.row{display:flex;align-items:center;gap:8px;margin:7px 0}
+.row label{flex:1;color:var(--ink2)}
+.row .v{font-family:var(--mono);font-weight:600}
+input[type=number],select{width:108px;padding:4px 6px;border:1px solid var(--hair);border-radius:5px;background:#FBFCFA}
+select{width:100%}
+input[type=range]{width:100%}
+.btnrow{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+.btn{padding:5px 10px;border:1px solid var(--hair);background:#FBFCFA;border-radius:6px;cursor:pointer}
+.btn:hover{border-color:var(--ink2)}
+.btn.active{background:var(--ink);color:#fff;border-color:var(--ink)}
+.btn.sm{padding:2px 8px;font-size:12px}
+.hint{font-size:11px;color:var(--ink2);margin:4px 0}
+#edgeCfg{border:1px solid var(--zone);border-radius:8px;padding:8px 10px;margin:8px 0;background:var(--zone-soft)}
+#edgeCfg.hidden{display:none}
+.check{display:flex;gap:6px;align-items:center;margin:5px 0;color:var(--ink2)}
+.main{display:grid;grid-template-rows:minmax(300px,46%) auto;overflow-y:auto}
+.viewports{display:grid;grid-template-columns:1fr 1fr;min-height:300px}
+.vp{position:relative;border-bottom:1px solid var(--hair)}
+.vp + .vp{border-left:1px solid var(--hair)}
+.vp .tag{position:absolute;top:8px;left:10px;font-size:10px;letter-spacing:.18em;color:var(--ink2);background:#ffffffcc;padding:2px 8px;border-radius:4px;z-index:5;pointer-events:none}
+#cv2d{display:block;width:100%;height:100%;cursor:crosshair;touch-action:none}
+#view3d{width:100%;height:100%;touch-action:none}
+.vp .tools{position:absolute;right:8px;top:8px;display:flex;gap:4px;z-index:5}
+.results{padding:14px 18px 30px;display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;align-content:start}
+.card{background:var(--panel);border:1px solid var(--hair);border-radius:10px;padding:12px 14px}
+.card h3{font-size:11px;letter-spacing:.14em;color:var(--ink2);margin-bottom:8px;display:flex;align-items:center;gap:6px}
+.card h3::before{content:"";width:8px;height:8px;border-radius:2px;background:var(--zone)}
+.kv{display:flex;justify-content:space-between;align-items:baseline;padding:3px 0;border-bottom:1px dashed #EAECE5}
+.kv:last-child{border-bottom:none}
+.kv b{font-family:var(--mono);font-weight:600;font-size:14px}
+.kv small{font-family:var(--mono);color:var(--ink2)}
+.kv .lbl{color:var(--ink2)}
+.big{font-size:18px!important}
+.ok{color:var(--ok)} .ng{color:var(--ng)} .warn{color:var(--warn)}
+.judge{display:flex;gap:6px;align-items:baseline;margin:3px 0}
+.judge .mark{font-family:var(--mono);font-weight:600;width:2.2em}
+footer{padding:10px 18px 24px;color:var(--ink2);font-size:11px}
+@media(max-width:900px){
+  .layout{grid-template-columns:1fr;height:auto}
+  aside{border-right:none;border-bottom:1px solid var(--hair);max-height:none}
+  .viewports{grid-template-columns:1fr;grid-template-rows:340px 340px}
+  .vp + .vp{border-left:none}
+}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>ボリュームスタディ</h1>
+    <div class="sub">容積率・形態制限チェック & 3Dボリューム可視化(初期検討用・簡易)</div>
+  </div>
+  <div id="zoneChip"><i></i><span id="zoneChipName">—</span></div>
+</header>
+
+<div class="layout">
+<aside>
+  <h2>1. 敷地入力</h2>
+  <div class="btnrow">
+    <button class="btn" id="mDraw">頂点を描く</button>
+    <button class="btn" id="mEdit">移動</button>
+    <button class="btn" id="mEdge">辺の設定</button>
+  </div>
+  <div class="btnrow">
+    <button class="btn sm" id="bSampleRect">サンプル:整形地</button>
+    <button class="btn sm" id="bSampleL">サンプル:L字</button>
+    <button class="btn sm" id="bClear">クリア</button>
+  </div>
+  <div class="hint">描く: クリックで頂点追加、始点クリックで閉合。移動: 頂点をドラッグ、選択して Delete で削除、辺ダブルクリックで頂点挿入。辺の設定: 辺をクリックして道路/隣地を切替。</div>
+  <div id="edgeCfg" class="hidden">
+    <div style="font-weight:700;margin-bottom:4px">辺 <span id="edgeNo">-</span> の設定</div>
+    <div class="btnrow">
+      <button class="btn sm" id="eRoad">道路</button>
+      <button class="btn sm" id="eNeighbor">隣地</button>
+    </div>
+    <div class="row" id="eWidthRow"><label>道路幅員 (m)</label><input type="number" id="eWidth" min="2" max="50" step="0.5" value="6"></div>
+  </div>
+  <div class="row"><label>真北方位 (Y軸から時計回り)</label><span class="v"><span id="northV">0</span>°</span></div>
+  <input type="range" id="north" min="-180" max="180" step="5" value="0">
+  <div class="row"><label>敷地面積</label><span class="v" id="siteArea">—</span></div>
+
+  <h2>2. 法規条件</h2>
+  <div class="row" style="display:block"><label>用途地域</label><select id="zone"></select></div>
+  <div class="row"><label>指定容積率 (%)</label><select id="far" style="width:108px"></select></div>
+  <div class="row"><label>指定建蔽率 (%)</label><select id="bcr" style="width:108px"></select></div>
+  <label class="check"><input type="checkbox" id="corner">角地緩和 (+10%)</label>
+  <label class="check"><input type="checkbox" id="fireproof">防火地域内耐火建築物等 (+10%)</label>
+  <div class="row" id="absHRow"><label>絶対高さ制限</label><select id="absH" style="width:108px"><option value="10">10 m</option><option value="12">12 m</option></select></div>
+
+  <h2>3. 計画条件</h2>
+  <div class="row"><label>用途</label><select id="use" style="width:130px"><option value="res">共同住宅</option><option value="office">オフィス</option></select></div>
+  <div class="row"><label>階高 (m)</label><input type="number" id="fh" min="2.5" max="6" step="0.1" value="3.0"></div>
+  <div class="row"><label id="effLbl">レンタブル比 (%)</label><input type="number" id="eff" min="40" max="95" step="1" value="75"></div>
+  <div class="row" id="unitRow"><label>戸当たり専有面積 (㎡)</label><input type="number" id="unitA" min="15" max="200" step="1" value="45"></div>
+
+  <h2>4. 現況建物チェック</h2>
+  <div class="row"><label>延床面積 (㎡)</label><input type="number" id="exGFA" min="0" step="1" placeholder="任意"></div>
+  <div class="row"><label>建築面積 (㎡)</label><input type="number" id="exBC" min="0" step="1" placeholder="任意"></div>
+  <div class="row"><label>高さ (m)</label><input type="number" id="exH" min="0" step="0.1" placeholder="任意"></div>
+  <div id="exResult" class="hint"></div>
+
+  <h2>5. 用地取得</h2>
+  <div class="row"><label>土地坪単価 (万円/坪)</label><input type="number" id="tsuboPrice" min="0" step="10" value="300"></div>
+</aside>
+
+<div class="main">
+  <div class="viewports">
+    <div class="vp">
+      <span class="tag">PLAN — 敷地エディタ</span>
+      <div class="tools">
+        <button class="btn sm" id="zIn">＋</button>
+        <button class="btn sm" id="zOut">－</button>
+        <button class="btn sm" id="zFit">全体</button>
+      </div>
+      <canvas id="cv2d"></canvas>
+    </div>
+    <div class="vp">
+      <span class="tag">3D — 法規エンベロープ / 計画建物</span>
+      <div class="tools"><button class="btn sm" id="envToggle">エンベロープ表示</button></div>
+      <div id="view3d"></div>
+    </div>
+  </div>
+
+  <div class="results" id="results"></div>
+  <footer>
+    ※ 本ツールは初期ボリューム検討用の簡易計算です。道路斜線・隣地斜線・北側斜線・絶対高さ・前面道路幅員による容積率低減を簡易モデルで考慮しています。
+    <b>日影規制・天空率・高度地区・地区計画・斜線のセットバック緩和・特定道路緩和・共用部の容積不算入等は未考慮</b>です。事業判断にあたっては建築士・行政協議による法規確認を必ず行ってください。
+  </footer>
+</div>
+</div>
+
+<script>
+"use strict";
+/* ================= 用途地域マスタ ================= */
+const ZONES = {
+  z1tei:{name:"第一種低層住居専用地域", color:"#3E8E50", cat:"resLow", fars:[50,60,80,100,150,200], bcrs:[30,40,50,60]},
+  z2tei:{name:"第二種低層住居専用地域", color:"#5BA45F", cat:"resLow", fars:[50,60,80,100,150,200], bcrs:[30,40,50,60]},
+  z1chu:{name:"第一種中高層住居専用地域", color:"#8FBF55", cat:"resMid", fars:[100,150,200,300,400,500], bcrs:[30,40,50,60]},
+  z2chu:{name:"第二種中高層住居専用地域", color:"#AECB5E", cat:"resMid", fars:[100,150,200,300,400,500], bcrs:[30,40,50,60]},
+  z1jyu:{name:"第一種住居地域", color:"#D9C24A", cat:"res", fars:[100,150,200,300,400,500], bcrs:[50,60,80]},
+  z2jyu:{name:"第二種住居地域", color:"#E0CE74", cat:"res", fars:[100,150,200,300,400,500], bcrs:[50,60,80]},
+  zjun:{name:"準住居地域", color:"#D8A14E", cat:"res", fars:[100,150,200,300,400,500], bcrs:[50,60,80]},
+  zkinsho:{name:"近隣商業地域", color:"#E08A9B", cat:"com", fars:[100,150,200,300,400,500], bcrs:[60,80]},
+  zsho:{name:"商業地域", color:"#D95F6E", cat:"com", fars:[200,300,400,500,600,700,800,900,1000,1100,1200,1300], bcrs:[80]},
+  zjunko:{name:"準工業地域", color:"#9B85C2", cat:"com", fars:[100,150,200,300,400,500], bcrs:[50,60,80]},
+  zko:{name:"工業地域", color:"#7FB6D9", cat:"com", fars:[100,150,200,300,400], bcrs:[50,60]},
+  zkosen:{name:"工業専用地域", color:"#5C8FC2", cat:"com", fars:[100,150,200,300,400], bcrs:[30,40,50,60]}
+};
+const CAT = {
+  resLow:{roadSlope:1.25, roadFactor:0.4, adj:null, north:{base:5,slope:1.25}, absH:true},
+  resMid:{roadSlope:1.25, roadFactor:0.4, adj:{base:20,slope:1.25}, north:{base:10,slope:1.25}, absH:false},
+  res:{roadSlope:1.25, roadFactor:0.4, adj:{base:20,slope:1.25}, north:null, absH:false},
+  com:{roadSlope:1.5, roadFactor:0.6, adj:{base:31,slope:2.5}, north:null, absH:false}
+};
+function applyDist(far){ return far<=200?20 : far<=300?25 : far<=400?30 : 35; } // 適用距離(簡易)
+
+/* ================= 状態 ================= */
+const S = {
+  pts: [], edges: [], closed:false, // edges[i] = {type:'road'|'neighbor', width}
+  mode:'draw', selV:-1, selE:-1,
+  northDeg:0, zone:'z1jyu', far:300, bcr:60, corner:false, fireproof:false, absH:10,
+  use:'res', fh:3.0, eff:75, unitA:45, tsuboPrice:300,
+  exGFA:null, exBC:null, exH:null,
+  showEnv:true
+};
+let R = null; // 計算結果
+
+/* ================= 幾何ユーティリティ ================= */
+const V=(x,y)=>({x,y});
+const sub=(a,b)=>V(a.x-b.x,a.y-b.y), add=(a,b)=>V(a.x+b.x,a.y+b.y), mul=(a,s)=>V(a.x*s,a.y*s);
+const dot=(a,b)=>a.x*b.x+a.y*b.y, len=a=>Math.hypot(a.x,a.y);
+const norm=a=>{const l=len(a)||1;return V(a.x/l,a.y/l)};
+function signedArea(p){let s=0;for(let i=0;i<p.length;i++){const a=p[i],b=p[(i+1)%p.length];s+=a.x*b.y-b.x*a.y}return s/2}
+function area(p){return Math.abs(signedArea(p))}
+function ensureCCW(){ if(S.pts.length>=3 && signedArea(S.pts)<0){S.pts.reverse(); S.edges.reverse(); S.edges.unshift(S.edges.pop());} }
+function outwardNormal(p1,p2){const d=norm(sub(p2,p1));return V(d.y,-d.x)} // CCW想定
+function clipHalf(poly,n,c){ // n·p <= c を残す
+  const out=[];
+  for(let i=0;i<poly.length;i++){
+    const a=poly[i], b=poly[(i+1)%poly.length];
+    const da=dot(n,a)-c, db=dot(n,b)-c;
+    if(da<=1e-9) out.push(a);
+    if((da<-1e-9&&db>1e-9)||(da>1e-9&&db<-1e-9)){
+      const t=da/(da-db); out.push(V(a.x+(b.x-a.x)*t, a.y+(b.y-a.y)*t));
+    }
+  }
+  return out.length>=3?out:[];
+}
+function northVec(){const a=S.northDeg*Math.PI/180; return V(Math.sin(a),Math.cos(a))}
+function ptInPoly(pt,poly){
+  let c=false;
+  for(let i=0,j=poly.length-1;i<poly.length;j=i++){
+    const a=poly[i],b=poly[j];
+    if((a.y>pt.y)!==(b.y>pt.y)&&pt.x<(b.x-a.x)*(pt.y-a.y)/(b.y-a.y)+a.x) c=!c;
+  }
+  return c;
+}
+function polyCentroid(p){ // 面積重心(退化時は頂点平均)
+  let a=0,cx=0,cy=0;
+  for(let i=0;i<p.length;i++){const q=p[i],r=p[(i+1)%p.length];const cr=q.x*r.y-r.x*q.y;a+=cr;cx+=(q.x+r.x)*cr;cy+=(q.y+r.y)*cr}
+  if(Math.abs(a)<1e-9){const m=p.reduce((s,v)=>add(s,v),V(0,0));return V(m.x/p.length,m.y/p.length)}
+  a*=0.5;return V(cx/(6*a),cy/(6*a));
+}
+function scaleAbout(p,c,f){return p.map(v=>V(c.x+(v.x-c.x)*f, c.y+(v.y-c.y)*f))}
+
+/* ================= 法規エンジン ================= */
+function edgeInset(i, zTop, cat, L){
+  const p1=S.pts[i], p2=S.pts[(i+1)%S.pts.length];
+  const n=outwardNormal(p1,p2), e=S.edges[i];
+  // 凹辺スキップ: 外向き法線が多角形内部を向く辺には斜線制限を適用しない
+  if(ptInPoly(V(p1.x+n.x*0.01, p1.y+n.y*0.01), S.pts)) return {n,p1,inset:0};
+  let inset=0;
+  if(e.type==='road'){
+    let d=zTop/cat.roadSlope - e.width;
+    d=Math.min(d, Math.max(0,L-e.width));
+    if(d>0) inset=d;
+  }else if(cat.adj){
+    const d=(zTop-cat.adj.base)/cat.adj.slope;
+    if(d>0) inset=d;
+  }
+  return {n,p1,inset};
+}
+function floorPoly(zTop, cat, L, extraInset){
+  let poly=S.pts.slice();
+  for(let i=0;i<S.pts.length;i++){
+    const {n,p1,inset}=edgeInset(i,zTop,cat,L);
+    const t=Math.max(inset, extraInset||0);
+    if(t>1e-6){ poly=clipHalf(poly, n, dot(n,p1)-t); if(!poly.length) return []; }
+  }
+  // 北側斜線: 敷地最北端から単一方向クリップ（辺ごとのdn近似より正確）
+  if(cat.north && poly.length){
+    const nv=northVec();
+    const northMax=Math.max(...S.pts.map(p=>dot(nv,p)));
+    const d=(zTop-cat.north.base)/cat.north.slope;
+    if(d>1e-6){ poly=clipHalf(poly,nv,northMax-d); if(!poly.length) return []; }
+  }
+  return poly;
+}
+function compute(){
+  if(!S.closed || S.pts.length<3){R=null;return}
+  ensureCCW();
+  const z=ZONES[S.zone], cat=CAT[z.cat];
+  const siteA=area(S.pts);
+  const roads=S.edges.map((e,i)=>({...e,i})).filter(e=>e.type==='road');
+  const roadW=roads.length?Math.max(...roads.map(r=>r.width)):0;
+  // 基準容積率
+  let baseFAR=S.far, farNote='指定容積率';
+  if(roads.length && roadW<12){
+    const wf=Math.floor(roadW*cat.roadFactor*1000)/10;
+    if(wf<S.far){baseFAR=wf;farNote=`前面道路 ${roadW}m × ${cat.roadFactor} で低減`}
+  }
+  // 建蔽率
+  let bcrLim=S.bcr+(S.corner?10:0)+(S.fireproof?10:0);
+  bcrLim=Math.min(bcrLim,100);
+  const maxFoot=siteA*bcrLim/100;
+  const maxGFA=siteA*baseFAR/100;
+  const L=applyDist(baseFAR);
+  const absH=cat.absH?S.absH:null;
+  const heightCap=absH??70;
+
+  // 建蔽率: 建築面積(最大水平投影=下層階)を 敷地面積×建蔽率% 以下に収める。
+  // 各辺からの均等後退ではなく、形状を保ったまま重心方向へ相似縮小する。
+  // 凹形地(L字等)でも翼が消えず、上下階が入れ子になりオーバーハングも生じない。
+  const groundFoot=floorPoly(S.fh,cat,L,0);
+  const groundA=groundFoot.length?area(groundFoot):0;
+  const bcrFactor=groundA>maxFoot&&maxFoot>0?Math.sqrt(maxFoot/groundA):1;
+  const ctr=groundFoot.length?polyCentroid(groundFoot):V(0,0);
+  const capFoot=(poly,f)=> f>=0.999?poly:scaleAbout(poly,ctr,f);
+
+  // 計画建物(容積・建蔽・斜線・絶対高さを満たすまで積層)
+  const floors=[]; let cum=0, farStopped=false;
+  for(let i=0;i<40;i++){
+    const z1=(i+1)*S.fh;
+    if(z1>heightCap+0.01) break;
+    let p=floorPoly(z1,cat,L,0);
+    if(!p.length) break;
+    p=capFoot(p,bcrFactor);
+    const a=area(p);
+    if(a<8) break;
+    if(cum+a>maxGFA+0.01){farStopped=true;break}
+    floors.push({poly:p,a,z0:i*S.fh,z1});
+    cum+=a;
+  }
+  // 容積が残る場合: 残容積に収まるよう相似縮小した部分最上階を追加
+  if(farStopped){
+    const rem=maxGFA-cum, z1=(floors.length+1)*S.fh;
+    if(rem>=25 && z1<=heightCap+0.01){
+      let p=floorPoly(z1,cat,L,0);
+      if(p.length){
+        const aCap=area(capFoot(p,bcrFactor));
+        const f=aCap>rem?bcrFactor*Math.sqrt(rem/aCap):bcrFactor;
+        p=capFoot(p,f);
+        if(area(p)>=25){
+          floors.push({poly:p,a:area(p),z0:floors.length*S.fh,z1,setback:true});
+          cum+=area(p);
+        }
+      }
+    }
+  }
+  // 法規エンベロープ(斜線+絶対高さ。容積・建蔽は無視)
+  const env=[]; let envGFA=0;
+  for(let i=0;i<40;i++){
+    const z1=(i+1)*S.fh;
+    if(z1>heightCap+0.01) break;
+    const p=floorPoly(z1,cat,L,0);
+    if(!p.length) break;
+    const a=area(p); if(a<2) break;
+    env.push({poly:p,a,z0:i*S.fh,z1}); envGFA+=a;
+  }
+  // 出入口提案
+  const sorted=roads.slice().sort((a,b)=>b.width-a.width);
+  // 現況建物判定
+  let ex=null;
+  if(S.exGFA||S.exBC||S.exH){
+    ex={
+      far:S.exGFA!=null&&S.exGFA>0?{v:S.exGFA/siteA*100, lim:baseFAR}:null,
+      bcr:S.exBC!=null&&S.exBC>0?{v:S.exBC/siteA*100, lim:bcrLim}:null,
+      h:S.exH!=null&&S.exH>0&&absH?{v:S.exH, lim:absH}:null
+    };
+  }
+  R={siteA,roads,roadW,baseFAR,farNote,bcrLim,maxFoot,maxGFA,L,absH,floors,planGFA:cum,env,envGFA,sorted,ex,bcrFactor,zoneColor:z.color,catKey:z.cat};
+}
+
+/* ================= 2Dエディタ ================= */
+const cv=document.getElementById('cv2d'), ctx=cv.getContext('2d');
+let ppm=7, ox=0, oy=0, dpr=1;
+function resize2d(){
+  const r=cv.parentElement.getBoundingClientRect();
+  dpr=window.devicePixelRatio||1;
+  cv.width=r.width*dpr; cv.height=r.height*dpr;
+  draw2d();
+}
+function w2s(p){return V(ox+p.x*ppm*dpr, oy-p.y*ppm*dpr)}
+function s2w(x,y){return V((x*dpr-ox)/(ppm*dpr), (oy-y*dpr)/(ppm*dpr))}
+function fit2d(){
+  const r=cv.parentElement.getBoundingClientRect();
+  if(S.pts.length>=2){
+    let xs=S.pts.map(p=>p.x),ys=S.pts.map(p=>p.y);
+    const minx=Math.min(...xs)-10,maxx=Math.max(...xs)+10,miny=Math.min(...ys)-10,maxy=Math.max(...ys)+10;
+    ppm=Math.min(r.width/(maxx-minx), r.height/(maxy-miny));
+    ox=(r.width/2 - (minx+maxx)/2*ppm)*dpr;
+    oy=(r.height/2 + (miny+maxy)/2*ppm)*dpr;
+  }else{ ppm=7; ox=r.width/2*dpr; oy=r.height/2*dpr; }
+  draw2d();
+}
+function snap(p){return V(Math.round(p.x*2)/2, Math.round(p.y*2)/2)}
+
+function draw2d(){
+  const W=cv.width,H=cv.height;
+  ctx.clearRect(0,0,W,H);
+  // グリッド
+  ctx.lineWidth=1;
+  const step=ppm*dpr, big=step*5;
+  for(const [s,col] of [[step,'#E3E6DD'],[big,'#D2D6CB']]){
+    if(s<5) continue;
+    ctx.strokeStyle=col; ctx.beginPath();
+    for(let x=ox%s;x<W;x+=s){ctx.moveTo(x,0);ctx.lineTo(x,H)}
+    for(let y=oy%s;y<H;y+=s){ctx.moveTo(0,y);ctx.lineTo(W,y)}
+    ctx.stroke();
+  }
+  const zc=ZONES[S.zone].color;
+  // 道路帯
+  if(S.closed) S.edges.forEach((e,i)=>{
+    if(e.type!=='road')return;
+    const p1=S.pts[i],p2=S.pts[(i+1)%S.pts.length],n=outwardNormal(p1,p2);
+    const q1=add(p1,mul(n,e.width)),q2=add(p2,mul(n,e.width));
+    const a=w2s(p1),b=w2s(p2),c=w2s(q2),d=w2s(q1);
+    ctx.fillStyle='#DADDD4';
+    ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.lineTo(c.x,c.y);ctx.lineTo(d.x,d.y);ctx.closePath();ctx.fill();
+    ctx.strokeStyle='#fff';ctx.setLineDash([6*dpr,6*dpr]);ctx.lineWidth=1.5*dpr;
+    const m1=w2s(add(p1,mul(n,e.width/2))),m2=w2s(add(p2,mul(n,e.width/2)));
+    ctx.beginPath();ctx.moveTo(m1.x,m1.y);ctx.lineTo(m2.x,m2.y);ctx.stroke();ctx.setLineDash([]);
+  });
+  // 敷地
+  if(S.pts.length){
+    ctx.beginPath();
+    S.pts.forEach((p,i)=>{const s=w2s(p); i?ctx.lineTo(s.x,s.y):ctx.moveTo(s.x,s.y)});
+    if(S.closed)ctx.closePath();
+    if(S.closed){ctx.fillStyle=zc+'2E';ctx.fill()}
+    ctx.strokeStyle='#1E2A32';ctx.lineWidth=2*dpr;ctx.stroke();
+  }
+  // 1階計画形状
+  if(R&&R.floors.length){
+    ctx.beginPath();
+    R.floors[0].poly.forEach((p,i)=>{const s=w2s(p);i?ctx.lineTo(s.x,s.y):ctx.moveTo(s.x,s.y)});
+    ctx.closePath();ctx.fillStyle=zc+'55';ctx.fill();
+    ctx.strokeStyle=zc;ctx.lineWidth=1.5*dpr;ctx.stroke();
+  }
+  // 辺ラベル
+  if(S.closed){
+    ctx.font=`${11*dpr}px IBM Plex Mono`;ctx.textAlign='center';
+    S.edges.forEach((e,i)=>{
+      const p1=S.pts[i],p2=S.pts[(i+1)%S.pts.length];
+      const n=outwardNormal(p1,p2), mid=mul(add(p1,p2),0.5);
+      const lab=w2s(add(mid,mul(n,e.type==='road'?e.width+2.2:2.2)));
+      ctx.fillStyle=S.selE===i?'#C0392B':(e.type==='road'?'#1E2A32':'#5A6770');
+      ctx.fillText(e.type==='road'?`道路 ${e.width}m`:'隣地', lab.x, lab.y);
+      const lp=w2s(add(mid,mul(n,-1.8)));
+      ctx.fillStyle='#5A6770';
+      ctx.fillText(len(sub(p2,p1)).toFixed(1)+'m', lp.x, lp.y);
+      if(S.selE===i){
+        const a=w2s(p1),b=w2s(p2);
+        ctx.strokeStyle='#C0392B';ctx.lineWidth=3*dpr;
+        ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();
+      }
+    });
+  }
+  // 主出入口マーカー
+  if(R&&R.sorted.length){
+    const e=R.sorted[0],p1=S.pts[e.i],p2=S.pts[(e.i+1)%S.pts.length];
+    const m=w2s(mul(add(p1,p2),0.5));
+    ctx.fillStyle='#2E7D4F';ctx.beginPath();ctx.arc(m.x,m.y,5*dpr,0,7);ctx.fill();
+    ctx.font=`${10*dpr}px 'Zen Kaku Gothic New'`;ctx.fillText('主出入口',m.x,m.y-8*dpr);
+  }
+  // 頂点
+  S.pts.forEach((p,i)=>{
+    const s=w2s(p);
+    ctx.fillStyle=S.selV===i?'#C0392B':'#1E2A32';
+    ctx.beginPath();ctx.arc(s.x,s.y,4.5*dpr,0,7);ctx.fill();
+    ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(s.x,s.y,2*dpr,0,7);ctx.fill();
+  });
+  // 北矢印
+  const nv=northVec(), cx2=W-44*dpr, cy2=44*dpr, l=20*dpr;
+  const tip=V(cx2+nv.x*l, cy2-nv.y*l), tail=V(cx2-nv.x*l, cy2+nv.y*l);
+  ctx.strokeStyle='#1E2A32';ctx.lineWidth=2*dpr;
+  ctx.beginPath();ctx.moveTo(tail.x,tail.y);ctx.lineTo(tip.x,tip.y);ctx.stroke();
+  ctx.fillStyle='#1E2A32';
+  const pv=V(-nv.y,nv.x);
+  ctx.beginPath();
+  ctx.moveTo(tip.x,tip.y);
+  ctx.lineTo(tip.x-nv.x*8*dpr+pv.x*4*dpr, tip.y+nv.y*8*dpr+pv.y*4*dpr);
+  ctx.lineTo(tip.x-nv.x*8*dpr-pv.x*4*dpr, tip.y+nv.y*8*dpr-pv.y*4*dpr);
+  ctx.closePath();ctx.fill();
+  ctx.font=`bold ${12*dpr}px 'Zen Kaku Gothic New'`;ctx.textAlign='center';
+  ctx.fillText('N', tip.x+nv.x*12*dpr, tip.y-nv.y*12*dpr+4*dpr);
+  // 描画中ヒント
+  if(!S.closed){
+    ctx.fillStyle='#5A6770';ctx.font=`${12*dpr}px 'Zen Kaku Gothic New'`;ctx.textAlign='left';
+    ctx.fillText('クリックで頂点を追加 — 始点をクリックすると閉合します', 12*dpr, H-14*dpr);
+  }
+}
+
+/* --- 2D操作 --- */
+let dragV=-1;
+function hitV(x,y){
+  for(let i=0;i<S.pts.length;i++){const s=w2s(S.pts[i]); if(Math.hypot(s.x-x*dpr,s.y-y*dpr)<10*dpr)return i}
+  return -1;
+}
+function hitE(x,y){
+  if(!S.closed)return -1;
+  const p=V(x*dpr,y*dpr);
+  for(let i=0;i<S.pts.length;i++){
+    const a=w2s(S.pts[i]),b=w2s(S.pts[(i+1)%S.pts.length]);
+    const ab=sub(b,a),t=Math.max(0,Math.min(1,dot(sub(p,a),ab)/(dot(ab,ab)||1)));
+    const q=add(a,mul(ab,t));
+    if(Math.hypot(q.x-p.x,q.y-p.y)<8*dpr)return i;
+  }
+  return -1;
+}
+function cvPos(ev){const r=cv.getBoundingClientRect();return[ev.clientX-r.left, ev.clientY-r.top]}
+cv.addEventListener('pointerdown',ev=>{
+  const [x,y]=cvPos(ev);
+  if(S.mode==='draw'&&!S.closed){
+    const first=S.pts.length?w2s(S.pts[0]):null;
+    if(first&&S.pts.length>=3&&Math.hypot(first.x-x*dpr,first.y-y*dpr)<12*dpr){
+      S.closed=true;
+      S.edges=S.pts.map(()=>({type:'neighbor',width:6}));
+      ensureCCW();
+      setMode('edge');
+      updateAll(); return;
+    }
+    S.pts.push(snap(s2w(x,y))); draw2d(); return;
+  }
+  if(S.mode==='edit'){
+    const v=hitV(x,y);
+    S.selV=v; dragV=v;
+    if(v>=0)cv.setPointerCapture(ev.pointerId);
+    draw2d(); return;
+  }
+  if(S.mode==='edge'){
+    const e=hitE(x,y);
+    S.selE=e; showEdgeCfg(); draw2d(); return;
+  }
+});
+cv.addEventListener('pointermove',ev=>{
+  if(dragV<0)return;
+  const [x,y]=cvPos(ev);
+  S.pts[dragV]=snap(s2w(x,y));
+  updateAll(false);
+});
+cv.addEventListener('pointerup',()=>{if(dragV>=0){dragV=-1;updateAll()}});
+cv.addEventListener('dblclick',ev=>{
+  if(S.mode!=='edit'||!S.closed)return;
+  const [x,y]=cvPos(ev), e=hitE(x,y);
+  if(e>=0){
+    const p1=S.pts[e],p2=S.pts[(e+1)%S.pts.length];
+    S.pts.splice(e+1,0,snap(mul(add(p1,p2),0.5)));
+    S.edges.splice(e+1,0,{...S.edges[e]});
+    updateAll();
+  }
+});
+window.addEventListener('keydown',ev=>{
+  if((ev.key==='Delete'||ev.key==='Backspace')&&S.selV>=0&&S.pts.length>3&&document.activeElement.tagName!=='INPUT'){
+    S.pts.splice(S.selV,1); S.edges.splice(S.selV,1); S.selV=-1; updateAll();
+  }
+});
+cv.addEventListener('wheel',ev=>{ev.preventDefault();ppm*=ev.deltaY<0?1.1:0.9;draw2d()},{passive:false});
+document.getElementById('zIn').onclick=()=>{ppm*=1.2;draw2d()};
+document.getElementById('zOut').onclick=()=>{ppm/=1.2;draw2d()};
+document.getElementById('zFit').onclick=fit2d;
+
+/* --- 辺設定UI --- */
+const edgeCfg=document.getElementById('edgeCfg');
+function showEdgeCfg(){
+  if(S.selE<0){edgeCfg.classList.add('hidden');return}
+  edgeCfg.classList.remove('hidden');
+  document.getElementById('edgeNo').textContent='#'+(S.selE+1);
+  const e=S.edges[S.selE];
+  document.getElementById('eRoad').classList.toggle('active',e.type==='road');
+  document.getElementById('eNeighbor').classList.toggle('active',e.type==='neighbor');
+  document.getElementById('eWidthRow').style.display=e.type==='road'?'flex':'none';
+  document.getElementById('eWidth').value=e.width;
+}
+document.getElementById('eRoad').onclick=()=>{if(S.selE<0)return;S.edges[S.selE].type='road';showEdgeCfg();updateAll()};
+document.getElementById('eNeighbor').onclick=()=>{if(S.selE<0)return;S.edges[S.selE].type='neighbor';showEdgeCfg();updateAll()};
+document.getElementById('eWidth').oninput=ev=>{if(S.selE<0)return;S.edges[S.selE].width=+ev.target.value||4;updateAll()};
+
+/* --- モード --- */
+const modeBtns={draw:document.getElementById('mDraw'),edit:document.getElementById('mEdit'),edge:document.getElementById('mEdge')};
+function setMode(m){
+  S.mode=m;S.selV=-1;if(m!=='edge'){S.selE=-1;showEdgeCfg()}
+  for(const k in modeBtns)modeBtns[k].classList.toggle('active',k===m);
+  cv.style.cursor=m==='draw'?'crosshair':'default';
+  draw2d();
+}
+modeBtns.draw.onclick=()=>setMode('draw');
+modeBtns.edit.onclick=()=>setMode('edit');
+modeBtns.edge.onclick=()=>setMode('edge');
+
+/* --- サンプル/クリア --- */
+function loadSample(pts,roadIdx,widths){
+  S.pts=pts.map(p=>V(p[0],p[1]));S.closed=true;
+  S.edges=S.pts.map(()=>({type:'neighbor',width:6}));
+  roadIdx.forEach((ri,k)=>S.edges[ri]={type:'road',width:widths[k]});
+  ensureCCW();setMode('edge');fit2d();updateAll();
+}
+document.getElementById('bSampleRect').onclick=()=>loadSample([[-12,-15],[12,-15],[12,15],[-12,15]],[0],[8]);
+document.getElementById('bSampleL').onclick=()=>loadSample([[-15,-15],[15,-15],[15,0],[0,0],[0,15],[-15,15]],[0,5],[8,5]);
+document.getElementById('bClear').onclick=()=>{S.pts=[];S.edges=[];S.closed=false;S.selE=-1;S.selV=-1;showEdgeCfg();setMode('draw');updateAll()};
+
+/* ================= 3Dビュー ================= */
+const el3d=document.getElementById('view3d');
+const scene=new THREE.Scene();
+scene.background=new THREE.Color('#E7EAE2');
+scene.fog=new THREE.Fog('#E7EAE2',180,420);
+const camera=new THREE.PerspectiveCamera(45,1,0.1,1000);
+const renderer=new THREE.WebGLRenderer({antialias:true});
+el3d.appendChild(renderer.domElement);
+scene.add(new THREE.AmbientLight(0xffffff,0.65));
+const sun=new THREE.DirectionalLight(0xffffff,0.7);sun.position.set(40,80,30);scene.add(sun);
+const grid=new THREE.GridHelper(200,40,0xC9CDC2,0xDDE0D6);scene.add(grid);
+let g3=new THREE.Group();scene.add(g3);
+const cam={theta:Math.PI/4,phi:Math.PI/3.2,r:90,tx:0,ty:8,tz:0};
+function applyCam(){
+  camera.position.set(
+    cam.tx+cam.r*Math.sin(cam.phi)*Math.cos(cam.theta),
+    cam.ty+cam.r*Math.cos(cam.phi),
+    cam.tz+cam.r*Math.sin(cam.phi)*Math.sin(cam.theta));
+  camera.lookAt(cam.tx,cam.ty,cam.tz);
+}
+let p3drag=null;
+renderer.domElement.addEventListener('pointerdown',ev=>{p3drag=[ev.clientX,ev.clientY,ev.button];renderer.domElement.setPointerCapture(ev.pointerId)});
+renderer.domElement.addEventListener('pointermove',ev=>{
+  if(!p3drag)return;
+  const dx=ev.clientX-p3drag[0],dy=ev.clientY-p3drag[1];
+  if(p3drag[2]===2||ev.shiftKey){
+    const s=cam.r/500;
+    cam.tx-=(Math.cos(cam.theta+Math.PI/2))*dx*s; cam.tz-=(Math.sin(cam.theta+Math.PI/2))*dx*s;
+    cam.ty+=dy*s;
+  }else{
+    cam.theta+=dx*0.008;
+    cam.phi=Math.max(0.15,Math.min(Math.PI/2-0.02,cam.phi+dy*0.008));
+  }
+  p3drag=[ev.clientX,ev.clientY,p3drag[2]];applyCam();
+});
+renderer.domElement.addEventListener('pointerup',()=>p3drag=null);
+renderer.domElement.addEventListener('wheel',ev=>{ev.preventDefault();cam.r=Math.max(15,Math.min(400,cam.r*(ev.deltaY>0?1.1:0.9)));applyCam()},{passive:false});
+renderer.domElement.addEventListener('contextmenu',ev=>ev.preventDefault());
+function shapeOf(poly){const s=new THREE.Shape();poly.forEach((p,i)=>i?s.lineTo(p.x,p.y):s.moveTo(p.x,p.y));s.closePath();return s}
+function slabMesh(poly,z0,z1,mat){
+  const g=new THREE.ExtrudeGeometry(shapeOf(poly),{depth:z1-z0,bevelEnabled:false});
+  const m=new THREE.Mesh(g,mat);
+  m.rotation.x=-Math.PI/2; m.position.y=z0;
+  return m;
+}
+function rebuild3d(){
+  scene.remove(g3);
+  g3.traverse(o=>{if(o.geometry)o.geometry.dispose()});
+  g3=new THREE.Group();scene.add(g3);
+  if(!R)return;
+  const zc=new THREE.Color(R.zoneColor);
+  // 敷地
+  g3.add(slabMesh(S.pts,0,0.1,new THREE.MeshLambertMaterial({color:zc,transparent:true,opacity:0.35})));
+  const outline=new THREE.LineLoop(
+    new THREE.BufferGeometry().setFromPoints(S.pts.map(p=>new THREE.Vector3(p.x,0.15,-p.y))),
+    new THREE.LineBasicMaterial({color:0x1E2A32}));
+  g3.add(outline);
+  // 道路
+  R.roads.forEach(e=>{
+    const p1=S.pts[e.i],p2=S.pts[(e.i+1)%S.pts.length],n=outwardNormal(p1,p2);
+    const q=[p1,p2,add(p2,mul(n,e.width)),add(p1,mul(n,e.width))];
+    g3.add(slabMesh(q,-0.05,0.05,new THREE.MeshLambertMaterial({color:0xB9BDB2})));
+  });
+  // 計画建物(階ごと)
+  const fmat=new THREE.MeshLambertMaterial({color:0xF4F2EA});
+  const fline=new THREE.LineBasicMaterial({color:0x6B7570});
+  R.floors.forEach(f=>{
+    g3.add(slabMesh(f.poly,f.z0,f.z1-0.06,fmat));
+    const lg=new THREE.LineLoop(
+      new THREE.BufferGeometry().setFromPoints(f.poly.map(p=>new THREE.Vector3(p.x,f.z1-0.06,-p.y))),fline);
+    g3.add(lg);
+  });
+  // エンベロープ(半透明・1m刻み)
+  if(S.showEnv){
+    const emat=new THREE.MeshLambertMaterial({color:zc,transparent:true,opacity:0.13,depthWrite:false});
+    const cat=CAT[R.catKey];
+    const hMax=(R.absH??Math.max(40,(R.env.length+2)*S.fh));
+    for(let z=0;z<hMax;z+=1){
+      const p=floorPoly(z+1,cat,R.L,0);
+      if(!p.length)break;
+      g3.add(slabMesh(p,z,z+1,emat));
+    }
+  }
+  // 主出入口
+  if(R.sorted.length){
+    const e=R.sorted[0],p1=S.pts[e.i],p2=S.pts[(e.i+1)%S.pts.length];
+    const m=mul(add(p1,p2),0.5);
+    const mk=new THREE.Mesh(new THREE.ConeGeometry(0.9,2.4,12),new THREE.MeshLambertMaterial({color:0x2E7D4F}));
+    mk.position.set(m.x,4,-m.y);mk.rotation.x=Math.PI;
+    g3.add(mk);
+  }
+  // カメラターゲット
+  let cx=0,cy=0;S.pts.forEach(p=>{cx+=p.x;cy+=p.y});
+  cam.tx=cx/S.pts.length;cam.tz=-cy/S.pts.length;
+  cam.ty=(R.floors.length?R.floors[R.floors.length-1].z1:10)/2;
+  applyCam();
+}
+function resize3d(){
+  const r=el3d.getBoundingClientRect();
+  if(r.width<10)return;
+  renderer.setPixelRatio(window.devicePixelRatio||1);
+  renderer.setSize(r.width,r.height);
+  camera.aspect=r.width/r.height;camera.updateProjectionMatrix();
+}
+(function loop(){requestAnimationFrame(loop);renderer.render(scene,camera)})();
+document.getElementById('envToggle').onclick=ev=>{S.showEnv=!S.showEnv;ev.target.classList.toggle('active',S.showEnv);rebuild3d()};
+document.getElementById('envToggle').classList.add('active');
+
+/* ================= 結果表示 ================= */
+const fmt=(x,d=1)=>x.toLocaleString('ja-JP',{minimumFractionDigits:d,maximumFractionDigits:d});
+const tsubo=x=>x*0.3025;
+function money(man){ // 万円→表記
+  if(man>=10000)return fmt(man/10000,2)+' 億円';
+  return fmt(man,0)+' 万円';
+}
+function J(ok,lbl,detail){
+  return `<div class="judge"><span class="mark ${ok===null?'warn':ok?'ok':'ng'}">${ok===null?'△':ok?'適合':'不適合'}</span><span>${lbl}<br><small style="color:var(--ink2)">${detail}</small></span></div>`;
+}
+function renderResults(){
+  const box=document.getElementById('results');
+  if(!R){box.innerHTML='<div class="card"><h3>結果</h3><div class="hint">敷地を入力すると計算結果が表示されます。サンプル敷地から始めるのが簡単です。</div></div>';return}
+  const z=ZONES[S.zone];
+  const fl=R.floors, n=fl.length, topH=n?fl[n-1].z1:0;
+  const useGFA=R.planGFA*S.eff/100;
+  const units=S.use==='res'?Math.floor(useGFA/S.unitA):0;
+  const typFloor=fl[Math.min(1,n-1)]?.a||0;
+  const typUse=typFloor*S.eff/100;
+  const siteT=tsubo(R.siteA);
+  const landCost=siteT*S.tsuboPrice;
+  const ydk=R.maxGFA>0?landCost/tsubo(R.maxGFA):0; // 容積単価(万円/坪)
+  const isshu=R.baseFAR>0?landCost/(siteT*R.baseFAR/100):0; // 一種単価
+  const setback=R.roads.some(r=>r.width<4);
+
+  let html='';
+  // 法規
+  html+=`<div class="card"><h3>法規チェック</h3>
+    <div class="kv"><span class="lbl">用途地域</span><b style="font-size:12px">${z.name}</b></div>
+    <div class="kv"><span class="lbl">基準容積率</span><b>${fmt(R.baseFAR,0)} %</b></div>
+    <div class="hint">${R.farNote}${R.roadW&&R.roadW<12&&R.baseFAR<S.far?`(指定 ${S.far}% → ${fmt(R.baseFAR,0)}%)`:''}</div>
+    <div class="kv"><span class="lbl">建蔽率限度</span><b>${R.bcrLim} %</b></div>
+    <div class="kv"><span class="lbl">斜線適用距離(簡易)</span><b>${R.L} m</b></div>
+    ${R.absH?`<div class="kv"><span class="lbl">絶対高さ</span><b>${R.absH} m</b></div>`:''}
+    ${J(R.roads.length>0,'接道',R.roads.length?`前面道路 最大幅員 ${R.roadW} m`:'道路に接していません(法43条・建築不可の可能性)')}
+    ${setback?J(null,'幅員4m未満の道路','2項道路の場合は中心後退が必要(未反映)'):''}
+  </div>`;
+  // ボリューム
+  html+=`<div class="card"><h3>計画ボリューム</h3>
+    <div class="kv"><span class="lbl">敷地面積</span><b>${fmt(R.siteA)} ㎡</b><small>${fmt(siteT)} 坪</small></div>
+    <div class="kv"><span class="lbl">最大延床(容積)</span><b>${fmt(R.maxGFA)} ㎡</b><small>${fmt(tsubo(R.maxGFA))} 坪</small></div>
+    <div class="kv"><span class="lbl">計画延床</span><b class="big">${fmt(R.planGFA)} ㎡</b><small>${fmt(tsubo(R.planGFA))} 坪</small></div>
+    <div class="kv"><span class="lbl">容積消化率</span><b class="${R.planGFA/R.maxGFA>0.92?'ok':'warn'}">${fmt(R.maxGFA?R.planGFA/R.maxGFA*100:0)} %</b></div>
+    <div class="kv"><span class="lbl">階数 / 最高高さ</span><b>${n} 階 / ${fmt(topH)} m</b></div>
+    ${fl.some(f=>f.setback)?'<div class="hint">最上階は残容積に合わせてセットバックした部分階です。</div>':''}
+    <div class="kv"><span class="lbl">1階建築面積</span><b>${fmt(fl[0]?.a||0)} ㎡</b><small>限度 ${fmt(R.maxFoot)} ㎡</small></div>
+    <div class="kv"><span class="lbl">形態制限上の上限延床</span><b>${fmt(R.envGFA)} ㎡</b></div>
+    ${R.planGFA/R.maxGFA<0.92&&R.envGFA<R.maxGFA?'<div class="hint warn">斜線・高さ制限がネックで容積を消化しきれていません。階高の調整や敷地の使い方の再検討余地があります。</div>':''}
+  </div>`;
+  // 事業概算
+  html+=`<div class="card"><h3>事業概算</h3>
+    ${S.use==='res'?`
+    <div class="kv"><span class="lbl">専有面積計 (×${S.eff}%)</span><b>${fmt(useGFA)} ㎡</b></div>
+    <div class="kv"><span class="lbl">想定戸数 (@${S.unitA}㎡)</span><b class="big">${units} 戸</b></div>
+    <div class="kv"><span class="lbl">基準階あたり</span><b>${Math.floor(typUse/S.unitA)} 戸</b><small>${fmt(typFloor)} ㎡/階</small></div>`
+    :`
+    <div class="kv"><span class="lbl">貸床面積計 (×${S.eff}%)</span><b class="big">${fmt(useGFA)} ㎡</b><small>${fmt(tsubo(useGFA))} 坪</small></div>
+    <div class="kv"><span class="lbl">基準階貸室</span><b>${fmt(typUse)} ㎡</b><small>${fmt(tsubo(typUse))} 坪</small></div>`}
+    <div class="kv"><span class="lbl">想定取得額 (@${fmt(S.tsuboPrice,0)}万/坪)</span><b class="big">${money(landCost)}</b></div>
+    <div class="kv"><span class="lbl">容積単価 (取得額÷最大延床)</span><b>${fmt(ydk,0)} 万円/坪</b></div>
+    <div class="kv"><span class="lbl">一種単価</span><b>${fmt(isshu,1)} 万円</b></div>
+  </div>`;
+  // 動線
+  let lines='';
+  if(!R.sorted.length) lines='<div class="hint ng">接道辺がありません。「辺の設定」で道路を指定してください。</div>';
+  else{
+    const e0=R.sorted[0];
+    lines+=`<div class="judge"><span class="mark ok">主</span><span>辺#${e0.i+1}(幅員${e0.width}m)に主出入口・歩行者動線を確保</span></div>`;
+    if(R.sorted[1]){
+      const e1=R.sorted[1];
+      lines+=`<div class="judge"><span class="mark warn">車</span><span>辺#${e1.i+1}(幅員${e1.width}m)へ車路・駐車場出入口を分離 → 歩車分離が成立</span></div>`;
+    }else{
+      lines+=`<div class="judge"><span class="mark warn">車</span><span>接道が1辺のみ。同一辺内で車路出入口と歩行者入口を離隔(交差点・隅切りからの離隔にも注意)</span></div>`;
+    }
+    lines+=`<div class="hint">共同住宅は2方向避難・避難階段の配置、オフィスは荷捌き動線を別途検討してください。</div>`;
+  }
+  html+=`<div class="card"><h3>出入口・動線メモ</h3>${lines}</div>`;
+  box.innerHTML=html;
+
+  // 現況建物
+  const exBox=document.getElementById('exResult');
+  if(R.ex){
+    let t='';
+    if(R.ex.far)t+=`容積率 ${fmt(R.ex.far.v,0)}% / 限度 ${fmt(R.ex.far.lim,0)}% → <b class="${R.ex.far.v<=R.ex.far.lim?'ok':'ng'}">${R.ex.far.v<=R.ex.far.lim?'適合':'超過(既存不適格の可能性)'}</b><br>`;
+    if(R.ex.bcr)t+=`建蔽率 ${fmt(R.ex.bcr.v,0)}% / 限度 ${R.ex.bcr.lim}% → <b class="${R.ex.bcr.v<=R.ex.bcr.lim?'ok':'ng'}">${R.ex.bcr.v<=R.ex.bcr.lim?'適合':'超過'}</b><br>`;
+    if(R.ex.h)t+=`高さ ${fmt(R.ex.h.v)}m / 限度 ${R.ex.h.lim}m → <b class="${R.ex.h.v<=R.ex.h.lim?'ok':'ng'}">${R.ex.h.v<=R.ex.h.lim?'適合':'超過'}</b>`;
+    exBox.innerHTML=t;
+  }else exBox.textContent='';
+}
+
+/* ================= 入力バインド ================= */
+const zoneSel=document.getElementById('zone'),farSel=document.getElementById('far'),bcrSel=document.getElementById('bcr');
+for(const k in ZONES){const o=document.createElement('option');o.value=k;o.textContent=ZONES[k].name;zoneSel.appendChild(o)}
+zoneSel.value=S.zone;
+function fillZoneOpts(){
+  const z=ZONES[S.zone];
+  farSel.innerHTML=z.fars.map(f=>`<option ${f===S.far?'selected':''}>${f}</option>`).join('');
+  if(!z.fars.includes(S.far)){S.far=z.fars.includes(300)?300:z.fars[z.fars.length-1];farSel.value=S.far}
+  bcrSel.innerHTML=z.bcrs.map(b=>`<option ${b===S.bcr?'selected':''}>${b}</option>`).join('');
+  if(!z.bcrs.includes(S.bcr)){S.bcr=z.bcrs[z.bcrs.length-1];bcrSel.value=S.bcr}
+  document.getElementById('absHRow').style.display=CAT[z.cat].absH?'flex':'none';
+  document.documentElement.style.setProperty('--zone',z.color);
+  document.documentElement.style.setProperty('--zone-soft',z.color+'22');
+  document.getElementById('zoneChipName').textContent=z.name+'  容積'+S.far+'% / 建蔽'+S.bcr+'%';
+}
+zoneSel.onchange=()=>{S.zone=zoneSel.value;fillZoneOpts();updateAll()};
+farSel.onchange=()=>{S.far=+farSel.value;fillZoneOpts();updateAll()};
+bcrSel.onchange=()=>{S.bcr=+bcrSel.value;fillZoneOpts();updateAll()};
+const bind=(id,key,parse=v=>+v)=>{const el=document.getElementById(id);el.addEventListener('input',()=>{S[key]=parse(el.value);updateAll()})};
+bind('corner','corner',()=>document.getElementById('corner').checked);
+bind('fireproof','fireproof',()=>document.getElementById('fireproof').checked);
+bind('absH','absH');bind('fh','fh');bind('eff','eff');bind('unitA','unitA');bind('tsuboPrice','tsuboPrice');
+bind('exGFA','exGFA',v=>v===''?null:+v);bind('exBC','exBC',v=>v===''?null:+v);bind('exH','exH',v=>v===''?null:+v);
+document.getElementById('use').onchange=ev=>{
+  S.use=ev.target.value;
+  document.getElementById('unitRow').style.display=S.use==='res'?'flex':'none';
+  document.getElementById('effLbl').textContent=S.use==='res'?'専有率 / レンタブル比 (%)':'レンタブル比 (%)';
+  updateAll();
+};
+const northEl=document.getElementById('north');
+northEl.oninput=()=>{S.northDeg=+northEl.value;document.getElementById('northV').textContent=S.northDeg;updateAll()};
+
+document.getElementById('siteArea').textContent='—';
+function updateAll(heavy=true){
+  compute();
+  document.getElementById('siteArea').textContent=S.closed?`${fmt(area(S.pts))} ㎡(${fmt(tsubo(area(S.pts)))} 坪)`:'—';
+  fillZoneOpts();
+  draw2d();
+  if(heavy){rebuild3d();renderResults()}
+}
+
+/* ================= 初期化 ================= */
+new ResizeObserver(()=>{resize2d();resize3d()}).observe(document.querySelector('.viewports'));
+window.addEventListener('resize',()=>{resize2d();resize3d()});
+setMode('draw');
+resize2d();resize3d();
+loadSample([[-12,-15],[12,-15],[12,15],[-12,15]],[0],[8]); // 初期サンプル
+</script>
+</body>
+</html>
