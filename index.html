@@ -130,6 +130,15 @@ footer{padding:10px 18px 24px;color:var(--ink2);font-size:11px}
 
   <h2>5. 用地取得</h2>
   <div class="row"><label>土地坪単価 (万円/坪)</label><input type="number" id="tsuboPrice" min="0" step="10" value="300"></div>
+
+  <h2>6. 事業収支条件</h2>
+  <div class="row"><label>賃料単価 (円/坪/月)</label><input type="number" id="rentTsubo" min="0" step="500" value="9000"></div>
+  <div class="row"><label>空室率 (%)</label><input type="number" id="vacancy" min="0" max="100" step="1" value="5"></div>
+  <div class="row"><label>運営経費率 (%、対満室賃料)</label><input type="number" id="opexRatio" min="0" max="100" step="1" value="20"></div>
+  <div class="row"><label>建築費単価 (万円/坪)</label><input type="number" id="buildUnit" min="0" step="5" value="110"></div>
+  <div class="row"><label>付帯・諸経費率 (%、対建築費)</label><input type="number" id="softCostRatio" min="0" max="100" step="1" value="20"></div>
+  <div class="row"><label>Cap Rate (%)</label><input type="number" id="capRate" min="0.1" max="30" step="0.1" value="5.0"></div>
+  <div class="row"><label>売却諸経費率 (%)</label><input type="number" id="saleCostRatio" min="0" max="20" step="0.5" value="4"></div>
 </aside>
 
 <div class="main">
@@ -154,6 +163,7 @@ footer{padding:10px 18px 24px;color:var(--ink2);font-size:11px}
   <footer>
     ※ 本ツールは初期ボリューム検討用の簡易計算です。道路斜線・隣地斜線・北側斜線・絶対高さ・前面道路幅員による容積率低減を簡易モデルで考慮しています。
     <b>日影規制・天空率・高度地区・地区計画・斜線のセットバック緩和・特定道路緩和・共用部の容積不算入等は未考慮</b>です。事業判断にあたっては建築士・行政協議による法規確認を必ず行ってください。
+    収支は率ベースの初期概算です。借入・税・IRR等は未考慮のため、事業化にあたっては詳細検討を行ってください。
   </footer>
 </div>
 </div>
@@ -190,7 +200,11 @@ const S = {
   northDeg:0, zone:'z1jyu', far:300, bcr:60, corner:false, fireproof:false, absH:10,
   use:'res', fh:3.0, eff:75, unitA:45, tsuboPrice:300,
   exGFA:null, exBC:null, exH:null,
-  showEnv:true
+  showEnv:true,
+  // 事業収支条件
+  rentTsubo:9000, vacancy:5, opexRatio:20,
+  buildUnit:110, softCostRatio:20,
+  capRate:5.0, saleCostRatio:4
 };
 let R = null; // 計算結果
 
@@ -348,6 +362,30 @@ function compute(){
     };
   }
   R={siteA,roads,roadW,baseFAR,farNote,bcrLim,maxFoot,maxGFA,L,absH,floors,planGFA:cum,env,envGFA,sorted,ex,bcrFactor,zoneColor:z.color,catKey:z.cat};
+
+  // 事業収支計算
+  const _tsubo=x=>x*0.3025;
+  if(cum>0 && S.capRate>0){
+    const rentArea=_tsubo(cum*S.eff/100);
+    const gpi=rentArea*S.rentTsubo*12/10000;         // 万円
+    const egi=gpi*(1-S.vacancy/100);
+    const opex=gpi*S.opexRatio/100;
+    const noi=egi-opex;
+    const buildCost=_tsubo(cum)*S.buildUnit;          // 万円
+    const softCost=buildCost*S.softCostRatio/100;
+    const landCost=_tsubo(siteA)*S.tsuboPrice;
+    const totalCost=landCost+buildCost+softCost;
+    if(totalCost<=0){R.fin=null;}else{
+      const grossYield=gpi/totalCost;
+      const noiYield=noi/totalCost;
+      const salePrice=noi/(S.capRate/100);
+      const devProfit=salePrice*(1-S.saleCostRatio/100)-totalCost;
+      const devMargin=devProfit/totalCost;
+      R.fin={rentArea,gpi,egi,opex,noi,buildCost,softCost,landCost,totalCost,grossYield,noiYield,salePrice,devProfit,devMargin};
+    }
+  }else{
+    R.fin=null;
+  }
 }
 
 /* ================= 2Dエディタ ================= */
@@ -688,8 +726,8 @@ document.getElementById('envToggle').classList.add('active');
 /* ================= 結果表示 ================= */
 const fmt=(x,d=1)=>x.toLocaleString('ja-JP',{minimumFractionDigits:d,maximumFractionDigits:d});
 const tsubo=x=>x*0.3025;
-function money(man){ // 万円→表記
-  if(man>=10000)return fmt(man/10000,2)+' 億円';
+function money(man){ // 万円→表記(負値も億判定)
+  if(Math.abs(man)>=10000)return fmt(man/10000,2)+' 億円';
   return fmt(man,0)+' 万円';
 }
 function J(ok,lbl,detail){
@@ -747,6 +785,23 @@ function renderResults(){
     <div class="kv"><span class="lbl">容積単価 (取得額÷最大延床)</span><b>${fmt(ydk,0)} 万円/坪</b></div>
     <div class="kv"><span class="lbl">一種単価</span><b>${fmt(isshu,1)} 万円</b></div>
   </div>`;
+  // 事業収支
+  if(R.fin){
+    const f=R.fin;
+    const dm=f.devMargin*100;
+    const dmCls=dm>=0?'ok':'ng';
+    html+=`<div class="card"><h3>事業収支</h3>
+      <div class="kv"><span class="lbl">満室賃料 GPI (年)</span><b>${money(f.gpi)}</b></div>
+      <div class="kv"><span class="lbl">NOI</span><b>${money(f.noi)}</b></div>
+      <div class="kv"><span class="lbl">建築費</span><b>${money(f.buildCost)}</b></div>
+      <div class="kv"><span class="lbl">総事業費</span><b class="big">${money(f.totalCost)}</b><small>土地 ${money(f.landCost)} / 建築 ${money(f.buildCost)} / 諸経費 ${money(f.softCost)}</small></div>
+      <div class="kv"><span class="lbl">表面利回り</span><b>${fmt(f.grossYield*100)} %</b></div>
+      <div class="kv"><span class="lbl">実質利回り</span><b>${fmt(f.noiYield*100)} %</b></div>
+      <div class="kv"><span class="lbl">売却想定価格 (@${S.capRate}% Cap)</span><b>${money(f.salePrice)}</b></div>
+      <div class="kv"><span class="lbl">開発利益</span><b class="${dmCls}">${money(f.devProfit)}</b></div>
+      <div class="kv"><span class="lbl">開発利益率</span><b class="${dmCls}">${fmt(dm)} %</b></div>
+    </div>`;
+  }
   // 動線
   let lines='';
   if(!R.sorted.length) lines='<div class="hint ng">接道辺がありません。「辺の設定」で道路を指定してください。</div>';
@@ -798,8 +853,17 @@ bind('corner','corner',()=>document.getElementById('corner').checked);
 bind('fireproof','fireproof',()=>document.getElementById('fireproof').checked);
 bind('absH','absH');bind('fh','fh');bind('eff','eff');bind('unitA','unitA');bind('tsuboPrice','tsuboPrice');
 bind('exGFA','exGFA',v=>v===''?null:+v);bind('exBC','exBC',v=>v===''?null:+v);bind('exH','exH',v=>v===''?null:+v);
+bind('rentTsubo','rentTsubo');bind('vacancy','vacancy');bind('opexRatio','opexRatio');
+bind('buildUnit','buildUnit');bind('softCostRatio','softCostRatio');
+bind('capRate','capRate');bind('saleCostRatio','saleCostRatio');
+const USE_DEFAULTS={res:{rentTsubo:9000,buildUnit:110},office:{rentTsubo:18000,buildUnit:120}};
 document.getElementById('use').onchange=ev=>{
-  S.use=ev.target.value;
+  const prev=S.use, next=ev.target.value;
+  const pd=USE_DEFAULTS[prev], nd=USE_DEFAULTS[next];
+  // 未編集（現在値が旧用途既定値と一致）なら新用途既定値へ差し替え
+  if(S.rentTsubo===pd.rentTsubo){S.rentTsubo=nd.rentTsubo;document.getElementById('rentTsubo').value=nd.rentTsubo}
+  if(S.buildUnit===pd.buildUnit){S.buildUnit=nd.buildUnit;document.getElementById('buildUnit').value=nd.buildUnit}
+  S.use=next;
   document.getElementById('unitRow').style.display=S.use==='res'?'flex':'none';
   document.getElementById('effLbl').textContent=S.use==='res'?'専有率 / レンタブル比 (%)':'レンタブル比 (%)';
   updateAll();

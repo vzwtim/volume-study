@@ -365,6 +365,78 @@ test("相似縮小: 重心方向に面積が係数²で縮む", () => {
   if (Math.abs(a - 200) > 0.5) throw `Expected 200, got ${a.toFixed(1)}`;
 });
 
+// ============ 事業収支テスト ============
+
+function setupFin(overrides = {}) {
+  S.pts = [V(-12, -15), V(12, -15), V(12, 15), V(-12, 15)];
+  S.closed = true;
+  S.edges = S.pts.map(() => ({ type: "neighbor", width: 6 }));
+  S.edges[0] = { type: "road", width: 8 };
+  ensureCCW();
+  S.zone = "z1jyu"; S.far = 300; S.bcr = 60; S.fh = 3.0; S.northDeg = 0;
+  S.use = "res";
+  S.eff = 75;
+  S.tsuboPrice = 300;
+  // 事業収支フィールドの既定値
+  S.rentTsubo = 9000; S.vacancy = 5; S.opexRatio = 20;
+  S.buildUnit = 110; S.softCostRatio = 20;
+  S.capRate = 5.0; S.saleCostRatio = 4;
+  Object.assign(S, overrides);
+  compute();
+}
+
+test("事業収支: NOI整合 (noi ≈ egi − opex、egi ≈ gpi×(1−vacancy))", () => {
+  setupFin();
+  if (!R.fin) throw "R.fin is null";
+  const egiExpect = R.fin.gpi * (1 - S.vacancy / 100);
+  if (Math.abs(R.fin.egi - egiExpect) > 0.1) throw `egi mismatch: ${R.fin.egi} vs ${egiExpect}`;
+  const noiExpect = R.fin.egi - R.fin.opex;
+  if (Math.abs(R.fin.noi - noiExpect) > 0.1) throw `noi mismatch: ${R.fin.noi} vs ${noiExpect}`;
+});
+
+test("事業収支: 総事業費整合 (totalCost ≈ landCost + buildCost + softCost)", () => {
+  setupFin();
+  if (!R.fin) throw "R.fin is null";
+  const expected = R.fin.landCost + R.fin.buildCost + R.fin.softCost;
+  if (Math.abs(R.fin.totalCost - expected) > 0.1) throw `totalCost mismatch: ${R.fin.totalCost} vs ${expected}`;
+});
+
+test("事業収支: 利回り定義 (grossYield≈gpi/totalCost, noiYield≈noi/totalCost, noiYield<grossYield)", () => {
+  setupFin();
+  if (!R.fin) throw "R.fin is null";
+  const gross = R.fin.gpi / R.fin.totalCost;
+  if (Math.abs(R.fin.grossYield - gross) > 1e-6) throw `grossYield mismatch: ${R.fin.grossYield} vs ${gross}`;
+  const noi = R.fin.noi / R.fin.totalCost;
+  if (Math.abs(R.fin.noiYield - noi) > 1e-6) throw `noiYield mismatch: ${R.fin.noiYield} vs ${noi}`;
+  if (R.fin.noiYield >= R.fin.grossYield) throw `noiYield(${R.fin.noiYield}) should be < grossYield(${R.fin.grossYield})`;
+});
+
+test("事業収支: Cap感応 (capRateを下げるとsalePriceが上がる)", () => {
+  setupFin({ capRate: 5.0 });
+  const sale5 = R.fin.salePrice;
+  setupFin({ capRate: 4.0 });
+  const sale4 = R.fin.salePrice;
+  if (sale4 <= sale5) throw `salePrice should rise when capRate falls: sale@4%=${sale4} vs sale@5%=${sale5}`;
+});
+
+test("事業収支: 開発利益符号 (高Cap×低賃料<0、低Cap×高賃料>0)", () => {
+  setupFin({ capRate: 10.0, rentTsubo: 5000 });
+  if (!R.fin) throw "R.fin is null (high cap)";
+  if (R.fin.devProfit >= 0) throw `devProfit should be negative for high cap+low rent: ${R.fin.devProfit}`;
+  setupFin({ capRate: 3.0, rentTsubo: 20000 });
+  if (!R.fin) throw "R.fin is null (low cap)";
+  if (R.fin.devProfit <= 0) throw `devProfit should be positive for low cap+high rent: ${R.fin.devProfit}`;
+});
+
+test("事業収支: planGFA=0のとき R.fin===null", () => {
+  S.pts = [V(-12, -15), V(12, -15), V(12, 15), V(-12, 15)];
+  S.closed = false; // 未閉合 → compute()がnullを返す
+  S.rentTsubo = 9000; S.vacancy = 5; S.opexRatio = 20;
+  S.buildUnit = 110; S.softCostRatio = 20; S.capRate = 5.0; S.saleCostRatio = 4;
+  compute();
+  if (R !== null) throw `Expected R=null for unclosed site, got ${JSON.stringify(R)}`;
+});
+
 // ============ 実行 ============
 
 let passed = 0;
